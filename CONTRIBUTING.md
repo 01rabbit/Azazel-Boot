@@ -27,13 +27,18 @@ activate services.
 
 ## Development checks
 
-Use the locked development dependencies and run:
+From a clean checkout, use uv 0.13.9 and the locked development dependencies:
 
 ```bash
 python3 tools/check_docs_links.py
-pip install -c constraints-dev.txt -e ".[dev]"
-ruff check src tests tools
-python -m pytest tests -q
+uv sync --locked --no-build --no-install-project --extra dev
+uv pip install --python .venv/bin/python --require-hashes --only-binary :all: -r .github/ci/build-backend.txt
+uv build --no-build-isolation --offline --python .venv/bin/python
+python3 tools/check_package_license.py dist
+uv pip install --python .venv/bin/python --no-index --no-deps dist/*.whl
+uv pip check --python .venv/bin/python
+.venv/bin/ruff check src tests tools
+.venv/bin/python -m pytest tests -q
 ```
 
 Tests must use synthetic data or disposable software environments. Do not

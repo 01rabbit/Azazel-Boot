@@ -49,45 +49,30 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      # Installed against the lock, so a transitive bump cannot silently change
-      # what the checks below ran against.
-      - name: Install with locked development dependencies
-        run: pip install -c constraints-dev.txt -e ".[dev]"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
 
-      - name: Verify the installed set matches the lock
+      - name: Install locked development dependencies and build backend
         run: |
-          python3 - <<'EOF'
-          import re
-          import subprocess
-          import sys
+          uv sync --locked --no-build --no-install-project --extra dev --python "$(command -v python)"
+          uv pip install --python .venv/bin/python --require-hashes --only-binary :all: -r .github/ci/build-backend.txt
 
-          frozen = subprocess.run(
-              [sys.executable, "-m", "pip", "freeze"], capture_output=True, text=True, check=True
-          ).stdout
-          installed = dict(
-              line.split("==", 1) for line in frozen.splitlines() if "==" in line
-          )
-          failures = []
-          for raw in open("constraints-dev.txt", encoding="utf-8"):
-              line = raw.split("#", 1)[0].strip()
-              if not line:
-                  continue
-              name, _, pinned = line.partition("==")
-              actual = installed.get(re.sub(r"[-_.]+", "-", name).lower()) or installed.get(name)
-              if actual != pinned:
-                  failures.append(f"{name}: locked {pinned}, installed {actual}")
-          if failures:
-              raise SystemExit("dependency lock drift:\n  " + "\n  ".join(failures))
-          print("dependency lock matches the installed set")
-          EOF
+      - name: Build distributions and verify license delivery
+        run: |
+          uv build --no-build-isolation --offline --python .venv/bin/python
+          python tools/check_package_license.py dist
+          uv pip install --python .venv/bin/python --no-index --no-deps dist/*.whl
+          uv pip check --python .venv/bin/python
 
       - name: Static checks
-        run: ruff check src tests tools
+        run: .venv/bin/ruff check src tests tools
 
       - name: Unit tests
-        run: python -m pytest tests -q
+        run: .venv/bin/python -m pytest tests -q
 
-      - name: Import and run the read-only status command
+      - name: Run the installed read-only status command
         run: |
-          python -c "import azazel_boot; from azazel_boot.status import current_status; assert current_status().operational is False"
-          azazel-boot status --json
+          .venv/bin/python -I -c "from azazel_boot.status import current_status; assert current_status().operational is False"
+          .venv/bin/azazel-boot status --json
